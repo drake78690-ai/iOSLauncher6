@@ -328,181 +328,185 @@ class LauncherPrefs(private val context: Context) {
         prefs.edit().putString(KEY_QUICK_NOTE, note).apply()
     }
 
-    fun exportBackupToUri(uri: Uri): Boolean = try {
-        val dockIds = getDockAppIds()
-        val hiddenIds = getHiddenAppIds()
-        val lockedIds = getLockedAppIds()
-        val homePages = getHomePages()
-        val homeItems = homePages.flatten()
-        val glassConfig = getLiquidGlassConfig()
+    fun exportBackupToUri(uri: Uri): Boolean {
+        return try {
+            val dockIds = getDockAppIds()
+            val hiddenIds = getHiddenAppIds()
+            val lockedIds = getLockedAppIds()
+            val homePages = getHomePages()
+            val homeItems = homePages.flatten()
+            val glassConfig = getLiquidGlassConfig()
 
-        val dockArr = JSONArray().also { arr -> dockIds.forEach { arr.put(it) } }
-        val hiddenArr = JSONArray().also { arr -> hiddenIds.forEach { arr.put(it) } }
-        val lockedArr = JSONArray().also { arr -> lockedIds.forEach { arr.put(it) } }
+            val dockArr = JSONArray().also { arr -> dockIds.forEach { arr.put(it) } }
+            val hiddenArr = JSONArray().also { arr -> hiddenIds.forEach { arr.put(it) } }
+            val lockedArr = JSONArray().also { arr -> lockedIds.forEach { arr.put(it) } }
 
-        val customIconsObj = JSONObject()
-        getCustomIconPaths().forEach { (appId, path) ->
-            val file = File(path)
-            if (file.exists() && file.length() < 400_000L) {
-                val b64 = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
-                customIconsObj.put(appId, b64)
-            }
-        }
-
-        val homePagesJson = JSONArray()
-        val foldersArr = JSONArray()
-        val pagesMirrorArr = JSONArray()
-        homePages.forEach { page ->
-            homePagesJson.put(serializeHomeItems(page))
-            val pageTokens = JSONArray()
-            page.forEach { item ->
-                when (item) {
-                    is LauncherItem.App -> pageTokens.put(item.appId)
-                    is LauncherItem.Folder -> {
-                        pageTokens.put("folder:${item.id}")
-                        foldersArr.put(
-                            JSONObject()
-                                .put("id", item.id)
-                                .put("title", item.name)
-                                .put("packages", JSONArray().also { a -> item.appIds.forEach(a::put) })
-                        )
-                    }
+            val customIconsObj = JSONObject()
+            getCustomIconPaths().forEach { (appId, path) ->
+                val file = File(path)
+                if (file.exists() && file.length() < 400_000L) {
+                    val b64 = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+                    customIconsObj.put(appId, b64)
                 }
             }
-            pagesMirrorArr.put(pageTokens)
+
+            val homePagesJson = JSONArray()
+            val foldersArr = JSONArray()
+            val pagesMirrorArr = JSONArray()
+            homePages.forEach { page ->
+                homePagesJson.put(serializeHomeItems(page))
+                val pageTokens = JSONArray()
+                page.forEach { item ->
+                    when (item) {
+                        is LauncherItem.App -> pageTokens.put(item.appId)
+                        is LauncherItem.Folder -> {
+                            pageTokens.put("folder:${item.id}")
+                            foldersArr.put(
+                                JSONObject()
+                                    .put("id", item.id)
+                                    .put("title", item.name)
+                                    .put("packages", JSONArray().also { a -> item.appIds.forEach(a::put) })
+                            )
+                        }
+                    }
+                }
+                pagesMirrorArr.put(pageTokens)
+            }
+
+            val root = JSONObject()
+                .put("version", 6)
+                .put("schemaVersion", LauncherBackupSnapshot.CURRENT_SCHEMA_VERSION)
+                .put("exportedAtEpochMs", System.currentTimeMillis())
+                .put("homePages", homePagesJson)
+                .put("homeItems", serializeHomeItems(homeItems))
+                .put("dockIds", dockArr)
+                .put("hiddenAppIds", hiddenArr)
+                .put("lockedAppIds", lockedArr)
+                .put("settings", serializeSettings(getSettings()))
+                .put("liquidGlassConfig", glassConfig.toJson())
+                .put("quickNote", getQuickNote())
+                .put("customIconsBase64", customIconsObj)
+                .put("pages", pagesMirrorArr)
+                .put("dockPackages", dockArr)
+                .put("folders", foldersArr)
+                .put("lockedPackages", lockedArr)
+                .put("hiddenPackages", hiddenArr)
+
+            context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                out.write(root.toString(2).toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: return false
+            true
+        } catch (_: Exception) {
+            false
         }
-
-        val root = JSONObject()
-            .put("version", 6)
-            .put("schemaVersion", LauncherBackupSnapshot.CURRENT_SCHEMA_VERSION)
-            .put("exportedAtEpochMs", System.currentTimeMillis())
-            .put("homePages", homePagesJson)
-            .put("homeItems", serializeHomeItems(homeItems))
-            .put("dockIds", dockArr)
-            .put("hiddenAppIds", hiddenArr)
-            .put("lockedAppIds", lockedArr)
-            .put("settings", serializeSettings(getSettings()))
-            .put("liquidGlassConfig", glassConfig.toJson())
-            .put("quickNote", getQuickNote())
-            .put("customIconsBase64", customIconsObj)
-            .put("pages", pagesMirrorArr)
-            .put("dockPackages", dockArr)
-            .put("folders", foldersArr)
-            .put("lockedPackages", lockedArr)
-            .put("hiddenPackages", hiddenArr)
-
-        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-            out.write(root.toString(2).toByteArray(Charsets.UTF_8))
-            out.flush()
-        } ?: return false
-        true
-    } catch (_: Exception) {
-        false
     }
 
-    fun importBackupFromUri(uri: Uri): Boolean = try {
-        val raw = context.contentResolver.openInputStream(uri)?.use { inp ->
-            inp.bufferedReader(Charsets.UTF_8).readText()
-        } ?: return false
+    fun importBackupFromUri(uri: Uri): Boolean {
+        return try {
+            val raw = context.contentResolver.openInputStream(uri)?.use { inp ->
+                inp.bufferedReader(Charsets.UTF_8).readText()
+            } ?: return false
 
-        val root = JSONObject(raw)
-        val hasModern = root.has("homePages") || root.has("homeItems") || root.has("settings")
-        val hasPackItems = root.has("pages") || root.has("dockPackages") || root.has("liquidGlassConfig")
-        if (!hasModern && !hasPackItems) return false
+            val root = JSONObject(raw)
+            val hasModern = root.has("homePages") || root.has("homeItems") || root.has("settings")
+            val hasPackItems = root.has("pages") || root.has("dockPackages") || root.has("liquidGlassConfig")
+            if (!hasModern && !hasPackItems) return false
 
-        if (root.has("homePages")) {
-            root.optJSONArray("homePages")?.let {
-                val parsed = parseHomePages(it.toString())
-                setHomePages(parsed.ifEmpty { listOf(emptyList()) })
-            }
-        } else if (root.has("pages")) {
-            val decoded = LauncherBackupManager.decodeFromJson(raw).getOrNull()
-            if (decoded != null) {
-                val folderMap = decoded.folders.associateBy { it.id }
-                val restoredPages = decoded.pages.map { pageTokens ->
-                    pageTokens.mapNotNull { token ->
-                        if (token.startsWith("folder:")) {
-                            val f = folderMap[token.removePrefix("folder:")]
-                            if (f != null && f.packages.isNotEmpty()) {
-                                LauncherItem.Folder(f.id, f.title, f.packages)
+            if (root.has("homePages")) {
+                root.optJSONArray("homePages")?.let {
+                    val parsed = parseHomePages(it.toString())
+                    setHomePages(parsed.ifEmpty { listOf(emptyList()) })
+                }
+            } else if (root.has("pages")) {
+                val decoded = LauncherBackupManager.decodeFromJson(raw).getOrNull()
+                if (decoded != null) {
+                    val folderMap = decoded.folders.associateBy { it.id }
+                    val restoredPages = decoded.pages.map { pageTokens ->
+                        pageTokens.mapNotNull { token ->
+                            if (token.startsWith("folder:")) {
+                                val f = folderMap[token.removePrefix("folder:")]
+                                if (f != null && f.packages.isNotEmpty()) {
+                                    LauncherItem.Folder(f.id, f.title, f.packages)
+                                } else null
+                            } else if (token.isNotBlank()) {
+                                LauncherItem.App(token)
                             } else null
-                        } else if (token.isNotBlank()) {
-                            LauncherItem.App(token)
-                        } else null
+                        }
+                    }
+                    setHomePages(restoredPages.ifEmpty { listOf(emptyList()) })
+                }
+            } else if (root.has("homeItems")) {
+                root.optJSONArray("homeItems")?.let {
+                    setHomeItems(parseHomeItems(it.toString()))
+                }
+            }
+
+            (root.optJSONArray("dockIds") ?: root.optJSONArray("dockPackages"))?.let { arr ->
+                val ids = buildList {
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i)
+                        if (s.isNotBlank()) add(s)
                     }
                 }
-                setHomePages(restoredPages.ifEmpty { listOf(emptyList()) })
+                setDockAppIds(ids)
             }
-        } else if (root.has("homeItems")) {
-            root.optJSONArray("homeItems")?.let {
-                setHomeItems(parseHomeItems(it.toString()))
-            }
-        }
 
-        (root.optJSONArray("dockIds") ?: root.optJSONArray("dockPackages"))?.let { arr ->
-            val ids = buildList {
-                for (i in 0 until arr.length()) {
-                    val s = arr.optString(i)
-                    if (s.isNotBlank()) add(s)
-                }
-            }
-            setDockAppIds(ids)
-        }
-
-        (root.optJSONArray("hiddenAppIds") ?: root.optJSONArray("hiddenPackages"))?.let { arr ->
-            val ids = buildSet {
-                for (i in 0 until arr.length()) {
-                    val s = arr.optString(i)
-                    if (s.isNotBlank()) add(s)
-                }
-            }
-            setHiddenAppIds(ids)
-        }
-
-        (root.optJSONArray("lockedAppIds") ?: root.optJSONArray("lockedPackages"))?.let { arr ->
-            val ids = buildSet {
-                for (i in 0 until arr.length()) {
-                    val s = arr.optString(i)
-                    if (s.isNotBlank()) add(s)
-                }
-            }
-            setLockedAppIds(ids)
-        }
-
-        root.optJSONObject("settings")?.let {
-            setSettings(parseSettings(it.toString()))
-        }
-
-        root.optJSONObject("liquidGlassConfig")?.let {
-            setLiquidGlassConfig(LiquidGlassConfig.fromJson(it))
-        }
-
-        if (root.has("quickNote")) {
-            setQuickNote(root.optString("quickNote", ""))
-        }
-
-        root.optJSONObject("customIconsBase64")?.let { iconsObj ->
-            val dir = File(context.filesDir, "custom_icons").apply { mkdirs() }
-            val newMap = getCustomIconPaths().toMutableMap()
-            iconsObj.keys().forEach { appId ->
-                val b64 = iconsObj.optString(appId)
-                if (b64.isNotBlank()) {
-                    val bytes = Base64.decode(b64, Base64.DEFAULT)
-                    if (bytes.size < 450_000) {
-                        val safeName = appId.hashCode().toUInt().toString(16) + ".png"
-                        val outFile = File(dir, safeName)
-                        FileOutputStream(outFile).use { it.write(bytes) }
-                        newMap[appId] = outFile.absolutePath
+            (root.optJSONArray("hiddenAppIds") ?: root.optJSONArray("hiddenPackages"))?.let { arr ->
+                val ids = buildSet {
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i)
+                        if (s.isNotBlank()) add(s)
                     }
                 }
+                setHiddenAppIds(ids)
             }
-            val mapJson = JSONObject()
-            newMap.forEach { (k, v) -> mapJson.put(k, v) }
-            prefs.edit().putString(KEY_CUSTOM_ICONS, mapJson.toString()).apply()
+
+            (root.optJSONArray("lockedAppIds") ?: root.optJSONArray("lockedPackages"))?.let { arr ->
+                val ids = buildSet {
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i)
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+                setLockedAppIds(ids)
+            }
+
+            root.optJSONObject("settings")?.let {
+                setSettings(parseSettings(it.toString()))
+            }
+
+            root.optJSONObject("liquidGlassConfig")?.let {
+                setLiquidGlassConfig(LiquidGlassConfig.fromJson(it))
+            }
+
+            if (root.has("quickNote")) {
+                setQuickNote(root.optString("quickNote", ""))
+            }
+
+            root.optJSONObject("customIconsBase64")?.let { iconsObj ->
+                val dir = File(context.filesDir, "custom_icons").apply { mkdirs() }
+                val newMap = getCustomIconPaths().toMutableMap()
+                iconsObj.keys().forEach { appId ->
+                    val b64 = iconsObj.optString(appId)
+                    if (b64.isNotBlank()) {
+                        val bytes = Base64.decode(b64, Base64.DEFAULT)
+                        if (bytes.size < 450_000) {
+                            val safeName = appId.hashCode().toUInt().toString(16) + ".png"
+                            val outFile = File(dir, safeName)
+                            FileOutputStream(outFile).use { it.write(bytes) }
+                            newMap[appId] = outFile.absolutePath
+                        }
+                    }
+                }
+                val mapJson = JSONObject()
+                newMap.forEach { (k, v) -> mapJson.put(k, v) }
+                prefs.edit().putString(KEY_CUSTOM_ICONS, mapJson.toString()).apply()
+            }
+            markLayoutSeeded()
+            true
+        } catch (_: Exception) {
+            false
         }
-        markLayoutSeeded()
-        true
-    } catch (_: Exception) {
-        false
     }
 }
