@@ -1,10 +1,12 @@
 package com.example.ioslauncher.search
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.round
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -135,8 +137,8 @@ object SpotlightEngine {
 
     private fun formatNumber(value: Double): String {
         if (!value.isFinite()) return value.toString()
-        val rounded = if (kotlin.math.abs(value - kotlin.math.rint(value)) < 1e-9 && kotlin.math.abs(value) < 1e12) {
-            kotlin.math.rint(value).toLong().toString()
+        val rounded = if (abs(value - round(value)) < 1e-9 && abs(value) < 1e12) {
+            round(value).toLong().toString()
         } else {
             String.format(java.util.Locale.US, "%.6f", value).trimEnd('0').trimEnd('.')
         }
@@ -162,7 +164,7 @@ object SpotlightEngine {
         val toRaw = normalizeUnit(match.groupValues[3])
 
         convertTemperature(amount, fromRaw, toRaw)?.let { out ->
-            return SpotlightResult.UnitConversion(query, "${formatNumber(amount)} $fromRaw = ${formatNumber(out)} $toRaw")
+            return SpotlightResult.UnitConversion(query, "${formatNumber(amount)}$fromRaw = ${formatNumber(out)}$toRaw")
         }
 
         val tables = listOf(
@@ -200,7 +202,7 @@ object SpotlightEngine {
                 val converted = amount * f / t
                 return SpotlightResult.UnitConversion(
                     query = query,
-                    formatted = "${formatNumber(amount)} $fromRaw = ${formatNumber(converted)} $toRaw"
+                    formatted = "${formatNumber(amount)}$fromRaw = ${formatNumber(converted)}$toRaw"
                 )
             }
         }
