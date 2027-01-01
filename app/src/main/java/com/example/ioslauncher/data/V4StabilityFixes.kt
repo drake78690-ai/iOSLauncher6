@@ -263,7 +263,7 @@ object V4StabilityFixes {
         }
 
         return ReconciledLayout(
-            pages = pages.filter { it.isNotEmpty() }.ifEmpty { listOf(emptyList()) },
+            pages = pages.filter { it.isNotEmpty() }.map { it.toList() }.ifEmpty { listOf(emptyList()) },
             dockPackages = dock,
             folders = folders
         )
